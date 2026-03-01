@@ -1,0 +1,1202 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Oi Power Sim">
+    <meta name="theme-color" content="#0a0a0f">
+    <title>Oi Telecom Site Power Simulator</title>
+
+    <!-- Load jsPDF from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+
+    <!-- PWA Setup via Blob URI to keep it self-contained -->
+    <script>
+        const manifestData = {
+            "name": "Oi Power Simulator",
+            "short_name": "Oi Power",
+            "start_url": ".",
+            "display": "standalone",
+            "background_color": "#0a0a0f",
+            "theme_color": "#0a0a0f",
+            "icons": [{ "src": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' fill='%232255ff'/><text x='50' y='65' font-size='40' font-family='Courier New' font-weight='bold' fill='white' text-anchor='middle'>Oi</text></svg>", "sizes": "512x512", "type": "image/svg+xml" }]
+        };
+        const manifestBlob = new Blob([JSON.stringify(manifestData)], { type: 'application/json' });
+        const manifestURL = URL.createObjectURL(manifestBlob);
+        const link = document.createElement('link');
+        link.rel = 'manifest';
+        link.href = manifestURL;
+        document.head.appendChild(link);
+
+        const swContent = `
+            self.addEventListener('install', (e) => e.waitUntil(self.skipWaiting()));
+            self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+            self.addEventListener('fetch', (e) => {
+                e.respondWith(caches.match(e.request).then(response => response || fetch(e.request)));
+            });
+        `;
+        const swBlob = new Blob([swContent], { type: 'application/javascript' });
+        const swURL = URL.createObjectURL(swBlob);
+        if ('serviceWorker' in navigator) navigator.serviceWorker.register(swURL);
+    </script>
+
+    <style>
+        :root {
+            --bg-color: #0a0a0f;
+            --panel-bg: rgba(20, 20, 30, 0.7);
+            --panel-border: rgba(255, 255, 255, 0.1);
+            --text-primary: #ffffff;
+            --text-secondary: #aaaabb;
+            --accent: #00e5ff;
+            --accent-hover: #00b3cc;
+            --danger: #ff3366;
+            --warning: #ffaa00;
+            --success: #00cc66;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Courier New', Courier, monospace;
+            background-color: var(--bg-color);
+            color: var(--text-primary);
+            overflow: hidden;
+            /* Prevent scrolling, handle in panel */
+            display: flex;
+            height: 100vh;
+            width: 100vw;
+        }
+
+        #canvas-container {
+            flex-grow: 1;
+            position: relative;
+            background: radial-gradient(circle at center, #1a1a2e 0%, #0a0a0f 100%);
+        }
+
+        #tower-height-label {
+            position: absolute;
+            color: var(--accent);
+            font-weight: bold;
+            font-size: 1.2rem;
+            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.8);
+            pointer-events: none;
+            transform: translate(-50%, -100%);
+            transition: all 0.1s;
+            opacity: 0;
+            /* Hidden until 3D loads */
+            z-index: 10;
+        }
+
+        #panel {
+            width: 420px;
+            height: 100vh;
+            background: var(--panel-bg);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border-left: 1px solid var(--panel-border);
+            display: flex;
+            flex-direction: column;
+            box-shadow: -5px 0 20px rgba(0, 0, 0, 0.5);
+            z-index: 20;
+            overflow-y: auto;
+        }
+
+        .panel-header {
+            padding: 24px 20px;
+            border-bottom: 1px solid var(--panel-border);
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0) 100%);
+        }
+
+        .panel-header h1 {
+            font-size: 1.5rem;
+            font-weight: 700;
+            margin-bottom: 4px;
+            background: linear-gradient(90deg, #fff, var(--accent));
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .panel-header p {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+        }
+
+        .section {
+            padding: 20px;
+            border-bottom: 1px solid var(--panel-border);
+        }
+
+        .section h2 {
+            font-size: 0.95rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: var(--accent);
+            margin-bottom: 16px;
+        }
+
+        .form-group {
+            margin-bottom: 16px;
+        }
+
+        .form-group label {
+            display: block;
+            font-size: 0.85rem;
+            margin-bottom: 8px;
+            color: var(--text-secondary);
+        }
+
+        select,
+        input[type="range"],
+        input[type="number"] {
+            width: 100%;
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: white;
+            border-radius: 8px;
+            padding: 12px;
+            /* Minimum 44px touch target */
+            font-size: 0.95rem;
+            outline: none;
+            transition: border-color 0.2s;
+            appearance: none;
+        }
+
+        select {
+            cursor: pointer;
+            background-image: url("data:image/svg+xml;utf8,<svg fill='white' height='24' viewBox='0 0 24 24' width='24' xmlns='http://www.w3.org/2000/svg'><path d='M7 10l5 5 5-5z'/><path d='M0 0h24v24H0z' fill='none'/></svg>");
+            background-repeat: no-repeat;
+            background-position: right 8px top 50%;
+        }
+
+        select:focus,
+        input:focus {
+            border-color: var(--accent);
+        }
+
+        .range-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .val-display {
+            font-weight: bold;
+            color: var(--text-primary);
+        }
+
+        /* Results section styling */
+        .result-box {
+            background: rgba(0, 0, 0, 0.4);
+            border-radius: 8px;
+            padding: 16px;
+            margin-bottom: 16px;
+        }
+
+        .r-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 8px;
+            font-size: 0.9rem;
+        }
+
+        .r-row:last-child {
+            margin-bottom: 0;
+        }
+
+        .r-label {
+            color: var(--text-secondary);
+        }
+
+        .r-val {
+            font-weight: bold;
+            text-align: right;
+        }
+
+        .progress-bar {
+            height: 8px;
+            background: #222;
+            border-radius: 4px;
+            margin-top: 8px;
+            overflow: hidden;
+            display: flex;
+        }
+
+        .pb-segment {
+            height: 100%;
+            transition: width 0.3s ease;
+        }
+
+        .pb-ru {
+            background-color: #8844ff;
+        }
+
+        .pb-server {
+            background-color: #00ccff;
+        }
+
+        .pb-cable {
+            background-color: #ffaa00;
+        }
+
+
+        .dynamic-row {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 8px;
+            align-items: center;
+        }
+
+        .dynamic-row input {
+            width: 30%;
+            font-size: 0.85rem;
+            padding: 10px;
+            flex-grow: 1;
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: white;
+            border-radius: 6px;
+            outline: none;
+        }
+
+        .dynamic-row input:focus {
+            border-color: var(--accent);
+        }
+
+        .btn-sm {
+            padding: 8px 12px;
+            font-size: 0.85rem;
+            margin-top: 4px;
+            display: inline-block;
+            width: auto;
+        }
+
+        .btn-remove {
+            background: rgba(255, 51, 102, 0.2);
+            color: var(--danger);
+            border: 1px solid var(--danger);
+            width: 36px;
+            height: 36px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: 0.2s;
+            font-weight: bold;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .btn-remove:hover {
+            background: var(--danger);
+            color: white;
+        }
+
+        /* Custom buttons */
+        .btn {
+            display: block;
+            width: 100%;
+            padding: 14px;
+            background: var(--accent);
+            color: #000;
+            border: none;
+            border-radius: 8px;
+            font-size: 1rem;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.2s;
+            text-align: center;
+            margin-top: 10px;
+        }
+
+        .btn:hover {
+            background: var(--accent-hover);
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 229, 255, 0.3);
+        }
+
+        .btn:active {
+            transform: translateY(0);
+        }
+
+        .alert-box {
+            padding: 12px;
+            border-radius: 8px;
+            margin-top: 12px;
+            font-size: 0.85rem;
+            display: none;
+        }
+
+        .alert-warning {
+            background: rgba(255, 170, 0, 0.1);
+            border: 1px solid var(--warning);
+            color: var(--warning);
+        }
+
+        .alert-danger {
+            background: rgba(255, 51, 102, 0.1);
+            border: 1px solid var(--danger);
+            color: var(--danger);
+        }
+
+        .alert-success {
+            background: rgba(0, 204, 102, 0.1);
+            border: 1px solid var(--success);
+            color: var(--success);
+        }
+
+        .camera-controls {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            display: flex;
+            gap: 10px;
+            z-index: 10;
+        }
+
+        .cam-btn {
+            background: rgba(20, 20, 30, 0.8);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: white;
+            padding: 10px 16px;
+            border-radius: 20px;
+            cursor: pointer;
+            backdrop-filter: blur(10px);
+            font-size: 0.85rem;
+            transition: all 0.2s;
+        }
+
+        .cam-btn:hover {
+            background: var(--accent);
+            color: black;
+            border-color: var(--accent);
+        }
+
+        /* Mobile specific styling (A2) */
+        @media (max-width: 1000px) {
+            body {
+                flex-direction: column;
+                overflow-y: auto;
+            }
+
+            #canvas-container {
+                width: 100vw;
+                height: 50vh;
+                /* 3D on top */
+                flex-shrink: 0;
+            }
+
+            #panel {
+                width: 100vw;
+                height: auto;
+                border-left: none;
+                border-top: 1px solid var(--panel-border);
+            }
+
+            .camera-controls {
+                transform: scale(0.9);
+                transform-origin: bottom left;
+                bottom: 10px;
+                left: 10px;
+            }
+        }
+    </style>
+
+    <!-- Import Map for Three.js v0.170.0 -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+
+<body>
+
+    <div id="canvas-container">
+        <!-- Floating text label -->
+        <div id="tower-height-label">30m</div>
+
+        <div class="camera-controls">
+            <button class="cam-btn" onclick="setCamera('default')">Default</button>
+            <button class="cam-btn" onclick="setCamera('front')">Front</button>
+            <button class="cam-btn" onclick="setCamera('top')">Top</button>
+            <button class="cam-btn" onclick="setCamera('side')">Side</button>
+        </div>
+    </div>
+
+    <div id="panel">
+        <div class="panel-header">
+            <h1>Oi Power Simulator</h1>
+            <p>v2.4 — 3D Telecom Site Power Assessment</p>
+        </div>
+
+        <div class="section">
+            <h2>Site Configuration</h2>
+
+            <h3 style="font-size: 0.9rem; color: var(--accent); margin: 16px 0 8px 0;">1. Radio</h3>
+            <div class="form-group" id="ru-container">
+                <div class="range-header" style="margin-bottom: 8px;">
+                    <label>(Avg W / Max W / Qty)</label>
+                </div>
+                <div id="ru-list"></div>
+                <button class="btn btn-sm" onclick="addRU()">+ Add Radio Unit</button>
+            </div>
+
+            <h3 style="font-size: 0.9rem; color: var(--accent); margin: 16px 0 8px 0;">2. Baseband Server</h3>
+            <div class="form-group" id="srv-container">
+                <div class="range-header" style="margin-bottom: 8px;">
+                    <label>(Avg W / Max W / Qty / RU)</label>
+                </div>
+                <div id="srv-list"></div>
+                <button class="btn btn-sm" onclick="addServer()">+ Add Server</button>
+            </div>
+
+            <h3 style="font-size: 0.9rem; color: var(--accent); margin: 16px 0 8px 0;">3. Rectifier</h3>
+            <div class="form-group" id="rect-container">
+                <div class="range-header" style="margin-bottom: 8px;">
+                    <label>(Cap W / Eff % / Qty)</label>
+                </div>
+                <div id="rect-list"></div>
+                <button class="btn btn-sm" onclick="addRectifier()">+ Add Rectifier</button>
+            </div>
+
+            <h3 style="font-size: 0.9rem; color: var(--accent); margin: 16px 0 8px 0;">4. Distribution Unit</h3>
+            <div class="form-group">
+                <div class="range-header">
+                    <label>(Number of PDUs)</label>
+                </div>
+                <input type="number" id="inp-pdu-qty" min="0" step="1" value="1" onchange="updateUIBindings()"
+                    style="width: 100%; padding: 4px; background: #222; color: #fff; border: 1px solid #444; border-radius: 4px; font-family: inherit;">
+            </div>
+
+            <h3 style="font-size: 0.9rem; color: var(--accent); margin: 16px 0 8px 0;">5. Cable size to radio</h3>
+            <div class="form-group">
+                <div class="range-header">
+                    <label>(Select Wire Gauge)</label>
+                </div>
+                <select id="sel-cable-awg" onchange="updateUIBindings()"
+                    style="width: 100%; padding: 4px; background: #222; color: #fff; border: 1px solid #444; border-radius: 4px; font-family: inherit;">
+                    <option value="0">12 AWG</option>
+                    <option value="1">10 AWG</option>
+                    <option value="2">8 AWG</option>
+                    <option value="3" selected>6 AWG</option>
+                    <option value="4">4 AWG</option>
+                    <option value="5">2 AWG</option>
+                    <option value="6">1/0 AWG</option>
+                    <option value="7">2/0 AWG</option>
+                </select>
+            </div>
+
+            <h3 style="font-size: 0.9rem; color: var(--accent); margin: 16px 0 8px 0;">6. Battery</h3>
+            <div class="form-group">
+                <div class="range-header">
+                    <label>(LFP 100Ah, 3RU each)</label>
+                </div>
+                <input type="number" id="inp-bat-qty" min="0" step="1" value="4" onchange="updateUIBindings()"
+                    style="width: 100%; padding: 4px; background: #222; color: #fff; border: 1px solid #444; border-radius: 4px; font-family: inherit;">
+            </div>
+
+        </div>
+
+        <div class="section">
+            <div class="form-group">
+                <div class="range-header">
+                    <label>Tower Height (m)</label>
+                    <span class="val-display" id="val-tower-h">30 m</span>
+                </div>
+                <input type="range" id="rng-tower-h" min="15" max="60" step="1" value="30">
+            </div>
+
+            <div class="form-group">
+                <div class="range-header">
+                    <label>Temperature (°C)</label>
+                    <span class="val-display" id="val-temp">25 °C</span>
+                </div>
+                <input type="range" id="rng-temp" min="-40" max="55" step="1" value="25">
+                <div id="alert-temp" class="alert-box"></div>
+            </div>
+        </div>
+
+        <div class="section">
+            <h2>Power Assessment Results</h2>
+
+            <div class="result-box">
+                <div class="r-row"><span class="r-label">DC Cable Route</span><span class="r-val"
+                        id="res-cable-len">-</span></div>
+                <div class="r-row"><span class="r-label">Required Gauge</span><span class="r-val" id="res-cable-awg"
+                        style="color: var(--accent);">-</span></div>
+                <div class="r-row"><span class="r-label">Voltage Drop</span><span class="r-val" id="res-vdrop">-</span>
+                </div>
+                <div class="r-row"><span class="r-label">Cable Power Loss</span><span class="r-val"
+                        id="res-cable-loss">-</span></div>
+            </div>
+
+            <div class="result-box">
+                <div class="r-row"><span class="r-label">Total Peak Load</span><span class="r-val"
+                        id="res-peak-load">-</span></div>
+                <div class="r-row"><span class="r-label">Total Average Load</span><span class="r-val"
+                        id="res-avg-load">-</span></div>
+                <div class="r-row"><span class="r-label">Required AC Input</span><span class="r-val"
+                        id="res-ac-input">-</span></div>
+                <div class="r-row"><span class="r-label">Current Rectifier Cap</span><span class="r-val"
+                        id="res-rect-cap">-</span></div>
+
+                <div class="progress-bar">
+                    <div id="bar-ru" class="pb-segment pb-ru" title="Radio Units"></div>
+                    <div id="bar-server" class="pb-segment pb-server" title="Servers"></div>
+                    <div id="bar-cable" class="pb-segment pb-cable" title="Cable Loss"></div>
+                </div>
+                <div style="display:flex; justify-content:space-between; font-size:10px; margin-top:4px;">
+                    <span style="color: #8844ff;">■ RU</span><span style="color: #00ccff;">■ Servers</span><span
+                        style="color: #ffaa00;">■ Cable Loss</span>
+                </div>
+
+                <div id="alert-n1" class="alert-box alert-success" style="display:block; margin-top:12px;">N+1 Redundant
+                </div>
+            </div>
+
+            <div class="result-box" id="box-cabinet">
+                <h3 style="font-size: 0.9rem; color: var(--accent); margin-bottom: 8px;">Cabinet & Battery Status</h3>
+                <div class="r-row"><span class="r-label">Estimated Backup Time</span><span class="r-val"
+                        id="res-bat-hours" style="color: var(--success); font-weight: bold;">-</span></div>
+                <div id="cab-res-list"></div>
+            </div>
+
+            <button class="btn" id="btn-export">Export PDF Report</button>
+        </div>
+    </div>
+
+    <!-- Main Logic Script -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // --- Data & State ---
+        const CABLES = [
+            { name: "12 AWG", R_per_m: 0.00521 },
+            { name: "10 AWG", R_per_m: 0.00328 },
+            { name: "8 AWG", R_per_m: 0.00206 },
+            { name: "6 AWG", R_per_m: 0.00134 },
+            { name: "4 AWG", R_per_m: 0.00084 },
+            { name: "2 AWG", R_per_m: 0.00053 },
+            { name: "1/0 AWG", R_per_m: 0.000334 },
+            { name: "2/0 AWG", R_per_m: 0.000265 }
+        ];
+
+        let state = {
+            ruColor: 0x0066cc,
+            rus: [{ avg: 730, peak: 1050, qty: 3 }],
+            servers: [{ avg: 400, peak: 600, qty: 1, u: 1 }],
+            rectifiers: [{ cap: 3000, eff: 96.5, qty: 3 }],
+            batQty: 4, towerH: 30, temp: 25,
+
+            ruAvg: 730, ruPeak: 1050, ruQty: 3,
+            srvAvg: 400, srvPeak: 600, srvQty: 1, srvU: 1,
+            rectCap: 3000, rectEff: 0.965, rectQty: 3,
+            pduQty: 1, rectRackRU: 4,
+
+            // Computed Results
+            selectedCable: null, vDrop: 0, cableLossAvg: 0, cableLossPeak: 0,
+            totalAvg: 0, totalPeak: 0, acInput: 0, batHours: 0, cab1U: 0, cab2U: 0, n1Status: ''
+        };
+
+        // --- UI Binding ---
+
+        window.addRU = function () { state.rus.push({ avg: 730, peak: 1050, qty: 1 }); updateUIBindings(); }
+        window.removeRU = function (i) { state.rus.splice(i, 1); updateUIBindings(); }
+        window.updateRU = function (i, field, val) { state.rus[i][field] = parseFloat(val) || 0; updateUIBindings(); }
+
+
+        window.addServer = function () { state.servers.push({ avg: 400, peak: 600, qty: 1, u: 1 }); updateUIBindings(); }
+        window.removeServer = function (i) { state.servers.splice(i, 1); updateUIBindings(); }
+        window.updateServer = function (i, field, val) { state.servers[i][field] = parseFloat(val) || 0; updateUIBindings(); }
+        window.addRectifier = function () { state.rectifiers.push({ cap: 3000, eff: 96.5, qty: 1 }); updateUIBindings(); }
+        window.removeRectifier = function (i) { state.rectifiers.splice(i, 1); updateUIBindings(); }
+        window.updateRectifier = function (i, field, val) { state.rectifiers[i][field] = parseFloat(val) || 0; updateUIBindings(); }
+
+        function renderDynamicLists() {
+            const ruHtml = state.rus.map((ru, i) => `
+                <div class="dynamic-row">
+                    <input type="number" value="${ru.avg}" onchange="updateRU(${i}, 'avg', this.value)" placeholder="Avg W" title="Average Power (W)">
+                    <input type="number" value="${ru.peak}" onchange="updateRU(${i}, 'peak', this.value)" placeholder="Max W" title="Max Power (W)">
+                    <input type="number" value="${ru.qty}" onchange="updateRU(${i}, 'qty', this.value)" placeholder="Qty" title="Quantity">
+                    <button class="btn-remove" onclick="removeRU(${i})">✕</button>
+                </div>
+            `).join('');
+            document.getElementById('ru-list').innerHTML = ruHtml;
+
+            const srvHtml = state.servers.map((s, i) => `
+                <div class="dynamic-row">
+                    <input type="number" value="${s.avg}" onchange="updateServer(${i}, 'avg', this.value)" placeholder="Avg W" title="Average Power (W)" style="width:22%;">
+                    <input type="number" value="${s.peak}" onchange="updateServer(${i}, 'peak', this.value)" placeholder="Max W" title="Max Power (W)" style="width:22%;">
+                    <input type="number" value="${s.qty}" onchange="updateServer(${i}, 'qty', this.value)" placeholder="Qty" title="Quantity" style="width:22%;">
+                    <input type="number" value="${s.u}" onchange="updateServer(${i}, 'u', this.value)" placeholder="RU" title="Rack Units" style="width:22%;">
+                    <button class="btn-remove" onclick="removeServer(${i})" style="width:12%;">✕</button>
+                </div>
+            `).join('');
+            document.getElementById('srv-list').innerHTML = srvHtml;
+
+            const rectHtml = state.rectifiers.map((r, i) => `
+                <div class="dynamic-row">
+                    <input type="number" value="${r.cap}" onchange="updateRectifier(${i}, 'cap', this.value)" placeholder="Cap W" title="Capacity (W)">
+                    <input type="number" value="${r.eff}" onchange="updateRectifier(${i}, 'eff', this.value)" placeholder="Eff %" title="Efficiency (%)">
+                    <input type="number" value="${r.qty}" onchange="updateRectifier(${i}, 'qty', this.value)" placeholder="Qty" title="Quantity">
+                    <button class="btn-remove" onclick="removeRectifier(${i})">✕</button>
+                </div>
+            `).join('');
+            document.getElementById('rect-list').innerHTML = rectHtml;
+        }
+
+        function updateUIBindings() {
+            renderDynamicLists();
+
+            // Read inputs
+            state.batQty = parseInt(document.getElementById('inp-bat-qty').value) || 0;
+            state.pduQty = parseInt(document.getElementById('inp-pdu-qty').value) || 0;
+
+            state.towerH = parseInt(document.getElementById('rng-tower-h').value);
+            state.temp = parseInt(document.getElementById('rng-temp').value);
+
+            // Gather inputs
+            let totalRu = 0;
+            state.rus.forEach(r => totalRu += Math.max(0, parseInt(r.qty) || 0));
+
+            let totalSrv = 0;
+            state.servers.forEach(s => totalSrv += Math.max(0, parseInt(s.qty) || 0));
+
+            const cableSelIdx = parseInt(document.getElementById('sel-cable-awg').value) || 0;
+
+            let totalRect = 0;
+            state.rectifiers.forEach(r => totalRect += Math.max(0, parseInt(r.qty) || 0));
+
+            document.getElementById('val-tower-h').innerText = state.towerH + " m";
+            document.getElementById('val-temp').innerText = state.temp + " °C";
+
+            calculatePower();
+            update3DScene();
+        }
+
+        ['rng-tower-h', 'rng-temp'].forEach(id => {
+            document.getElementById(id).addEventListener('input', updateUIBindings);
+        });
+
+        // --- Business Logic ---
+        function calculatePower() {
+            // Summarize dynamic inputs
+            let ruTotalAvg = 0;
+            let ruTotalPeak = 0;
+            let ruTotalQty = 0;
+            state.rus.forEach(ru => {
+                ruTotalAvg += ru.avg * ru.qty;
+                ruTotalPeak += ru.peak * ru.qty;
+                ruTotalQty += Math.max(0, parseInt(ru.qty) || 0);
+            });
+            state.ruQty = ruTotalQty;
+            state.ruAvg = ruTotalQty > 0 ? ruTotalAvg / ruTotalQty : 0;
+            state.ruPeak = ruTotalQty > 0 ? ruTotalPeak / ruTotalQty : 0;
+
+            let srvTotalAvg = 0;
+            let srvTotalPeak = 0;
+            let srvTotalQty = 0;
+            let srvTotalU = 0;
+            state.servers.forEach(s => {
+                srvTotalAvg += s.avg * s.qty;
+                srvTotalPeak += s.peak * s.qty;
+                srvTotalQty += Math.max(0, parseInt(s.qty) || 0);
+                srvTotalU += s.u * s.qty;
+            });
+            state.srvQty = srvTotalQty;
+            state.srvU = srvTotalU;
+
+            let totalRectCap = 0;
+            let maxRectModuleCap = 0;
+            let rectTotalEffWeight = 0;
+            let rectQtyTotal = 0;
+            state.rectifiers.forEach(r => {
+                totalRectCap += r.cap * r.qty;
+                if (r.cap > maxRectModuleCap) maxRectModuleCap = r.cap;
+                rectTotalEffWeight += r.cap * r.qty * (r.eff / 100.0);
+                rectQtyTotal += Math.max(0, parseInt(r.qty) || 0);
+            });
+            state.rectCap = maxRectModuleCap; // Used for N+1 below
+            state.rectQty = rectQtyTotal;
+            const avgEff = totalRectCap > 0 ? rectTotalEffWeight / totalRectCap : 0.96;
+
+            // RU scaling logic
+            if (totalRectCap < 12000) state.rectRackRU = 4;
+            else if (totalRectCap < 24000) state.rectRackRU = 5;
+            else state.rectRackRU = 11;
+
+            // Cable Length = tower H + 5m routing (one way). Wire runs up and down, so * 2.
+            const distance = state.towerH + 5;
+            const wireLength = distance * 2;
+
+            // Temperature derating: +0.4%/°C above 20°C
+            let tempCoeff = 1.0;
+            if (state.temp > 20) {
+                tempCoeff = 1.0 + 0.004 * (state.temp - 20);
+            }
+
+            // Warnings
+            const alertTemp = document.getElementById('alert-temp');
+            if (state.temp > 55) {
+                alertTemp.className = "alert-box alert-danger";
+                alertTemp.innerText = "CRITICAL: Temperature > 55°C. Battery shutdown triggered!";
+                alertTemp.style.display = "block";
+            } else if (state.temp > 45) {
+                alertTemp.className = "alert-box alert-warning";
+                alertTemp.innerText = "WARNING: Temperature > 45°C. Cell life degradation.";
+                alertTemp.style.display = "block";
+            } else {
+                alertTemp.style.display = "none";
+            }
+
+            // Read user selected cable size to radio
+            const V_float = 54.0;
+            let currentRU_peak = state.ruPeak / V_float; // Current per RU cable run
+
+            let cableSelIdx = parseInt(document.getElementById('sel-cable-awg').value) || 0;
+            let optimalCable = CABLES[cableSelIdx];
+
+            let vdrop = 0;
+            let r_total_tmp = wireLength * optimalCable.R_per_m * tempCoeff;
+            vdrop = currentRU_peak * r_total_tmp;
+
+            state.selectedCable = optimalCable;
+            state.vDrop = vdrop;
+
+            // Power loss per cable at avg and peak
+            let r_total = wireLength * optimalCable.R_per_m * tempCoeff;
+            const currentRU_avg = state.ruAvg / V_float;
+
+            // Total cable loss for ALL RUs
+            state.cableLossAvg = state.ruQty * (currentRU_avg * currentRU_avg * r_total);
+            state.cableLossPeak = state.ruQty * (currentRU_peak * currentRU_peak * r_total);
+
+            // Totals
+            // (Using the pre-calculated sums)
+
+            state.totalAvg = ruTotalAvg + srvTotalAvg + state.cableLossAvg;
+            state.totalPeak = ruTotalPeak + srvTotalPeak + state.cableLossPeak;
+
+            state.acInput = avgEff > 0 ? (state.totalAvg / avgEff) : state.totalAvg;
+
+            // N+1 Logic
+            const totalCap = totalRectCap;
+            const n1Cap = Math.max(0, totalCap - state.rectCap);
+            const alertN1 = document.getElementById('alert-n1');
+
+            if (totalCap < state.totalPeak) {
+                state.n1Status = "System Overloaded!";
+                alertN1.className = "alert-box alert-danger";
+            } else if (n1Cap < state.totalPeak) {
+                state.n1Status = "Lacks N+1 Redundancy";
+                alertN1.className = "alert-box alert-warning";
+            } else {
+                state.n1Status = "N+1 Redundant";
+                alertN1.className = "alert-box alert-success";
+            }
+            alertN1.innerText = state.n1Status;
+
+            // Battery Backup computation (4.608 kWh usable per LFP 100Ah module)
+            const backupWh = state.batQty * 4608;
+            state.batHours = state.totalAvg > 0 ? (backupWh / state.totalAvg) : 0;
+
+            // Cabinet Sizes array (Max 45U each)
+            state.cabinets = [];
+            // Allocate Power & Battery (Rectifiers MUST NOT split, treat as one chassis)
+            let remainingBatU = state.batQty * 3;
+            let rectRU = state.rectRackRU;
+
+            // Start first power cabinet with the Power Plant (Rectifiers)
+            state.cabinets.push({ type: 'power', u: rectRU, rects: rectRU, bats: 0 });
+            let rUsAvailable = 45 - rectRU;
+
+            // Fill remaining space with batteries
+            let bU = Math.min(rUsAvailable, remainingBatU);
+            state.cabinets[0].bats = bU;
+            state.cabinets[0].u += bU;
+            remainingBatU -= bU;
+
+            // Overflow batteries to additional cabinets if necessary
+            while (remainingBatU > 0) {
+                let alloc = Math.min(45, remainingBatU);
+                state.cabinets.push({ type: 'power', u: alloc, rects: 0, bats: alloc });
+                remainingBatU -= alloc;
+            }
+            // Allocate Servers & PDUs
+            let srvU = state.srvU + state.pduQty;
+            while (srvU > 0) {
+                let alloc = Math.min(45, srvU);
+                state.cabinets.push({ type: 'server', u: alloc });
+                srvU -= alloc;
+            }
+            if (!state.cabinets.some(c => c.type === 'server')) state.cabinets.push({ type: 'server', u: 0 }); // At least 1 IT cab
+
+
+            // Display
+            document.getElementById('res-cable-len').innerText = wireLength + " m / loop";
+            document.getElementById('res-cable-awg').innerText = optimalCable.name;
+            document.getElementById('res-vdrop').innerText = vdrop.toFixed(2) + " V";
+            document.getElementById('res-cable-loss').innerText = state.cableLossAvg.toFixed(1) + " W avg / " + state.cableLossPeak.toFixed(1) + " W peak";
+
+            document.getElementById('res-peak-load').innerText = (state.totalPeak / 1000).toFixed(2) + " kW";
+            document.getElementById('res-avg-load').innerText = (state.totalAvg / 1000).toFixed(2) + " kW";
+            document.getElementById('res-ac-input').innerText = (state.acInput / 1000).toFixed(2) + " kW";
+            document.getElementById('res-rect-cap').innerText = (totalCap / 1000).toFixed(2) + " kW (" + state.rectQty + "x)";
+
+            document.getElementById('res-bat-hours').innerText = state.batHours.toFixed(1) + " hours";
+            const cabHtml = state.cabinets.map((c, i) => `
+                <div class="r-row">
+                    <span class="r-label">Cab ${i + 1} (${c.type === 'power' ? 'Power/Bat' : 'Server/PDU'}) Space</span>
+                    <span class="r-val">${c.u} U / 45 U</span>
+                </div>
+            `).join('');
+            document.getElementById('cab-res-list').innerHTML = cabHtml;
+
+            // Bars
+            document.getElementById('bar-ru').style.width = (ruTotalAvg / state.totalAvg * 100) + "%";
+            document.getElementById('bar-server').style.width = (srvTotalAvg / state.totalAvg * 100) + "%";
+            document.getElementById('bar-cable').style.width = (state.cableLossAvg / state.totalAvg * 100) + "%";
+        }
+
+        // --- PDF Export (TASK A1) ---
+        document.getElementById('btn-export').addEventListener('click', () => {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+
+            // Theme
+            doc.setFont("courier");
+            doc.setFillColor(10, 10, 15);
+            doc.rect(0, 0, 210, 297, "F");
+            doc.setTextColor(255, 255, 255);
+
+            // Header
+            doc.setFontSize(22);
+            doc.setTextColor(0, 229, 255);
+            doc.text("ORAN Infra Inc.", 20, 20);
+            doc.setFontSize(14);
+            doc.setTextColor(200, 200, 200);
+            doc.text("Telecom Site Power Assessment", 20, 28);
+
+            doc.setDrawColor(255, 255, 255);
+            doc.line(20, 32, 190, 32);
+
+            // Configuration
+            doc.setFontSize(12);
+            doc.setTextColor(0, 229, 255);
+            doc.text("Site Configuration", 20, 45);
+            doc.setTextColor(255, 255, 255);
+            doc.setFontSize(10);
+
+            const rectCapVal = document.getElementById('res-rect-cap').innerText;
+
+            let y = 55;
+            doc.text(`Radio Units: ${state.ruQty} Total Units`, 20, y); y += 8;
+            doc.text(`Servers / vDU: ${state.srvQty} Total Units`, 20, y); y += 8;
+            doc.text(`Power Plant: ${rectCapVal}`, 20, y); y += 8;
+            doc.text(`Tower Height: ${state.towerH}m | Temperature: ${state.temp}°C`, 20, y); y += 12;
+
+            // Cables
+            doc.setFontSize(12);
+            doc.setTextColor(0, 229, 255);
+            doc.text("DC Cable Engineering", 20, y); y += 10;
+            doc.setTextColor(255, 255, 255);
+            doc.setFontSize(10);
+            doc.text(`Recommended Gauge: ${state.selectedCable.name} (One-way distance: ${state.towerH + 5}m)`, 20, y); y += 8;
+            doc.text(`Peak Voltage Drop: ${state.vDrop.toFixed(2)} V`, 20, y); y += 8;
+            doc.text(`Cable Power Loss: ${Math.round(state.cableLossAvg)}W avg / ${Math.round(state.cableLossPeak)}W peak`, 20, y); y += 12;
+
+            // Power Summary
+            doc.setFontSize(12);
+            doc.setTextColor(0, 229, 255);
+            doc.text("Power Summary", 20, y); y += 10;
+            doc.setTextColor(255, 255, 255);
+            doc.setFontSize(10);
+            doc.text(`Total Peak Load: ${(state.totalPeak / 1000).toFixed(2)} kW`, 20, y); y += 8;
+            doc.text(`Total Average Load: ${(state.totalAvg / 1000).toFixed(2)} kW`, 20, y); y += 8;
+            doc.text(`Required AC Input: ${(state.acInput / 1000).toFixed(2)} kW`, 20, y); y += 8;
+
+            let rectTotal = (state.rectQty * state.rectCap) / 1000;
+            doc.text(`Rectifier Capacity: ${rectTotal.toFixed(2)} kW (${state.n1Status})`, 20, y); y += 12;
+
+            // Battery & Cabinet
+            doc.setFontSize(12);
+            doc.setTextColor(0, 229, 255);
+            doc.text("Battery & Cabinets", 20, y); y += 10;
+            doc.setTextColor(255, 255, 255);
+            doc.setFontSize(10);
+            doc.text(`Battery Modules: ${state.batQty} (Oi Telecom LFP 100)`, 20, y); y += 8;
+            doc.text(`Estimated Backup Time: ${state.batHours.toFixed(1)} hours`, 20, y); y += 8;
+            state.cabinets.forEach((c, i) => {
+                doc.text(`Cab ${i + 1} (${c.type}): ${c.u}U / 45U`, 20, y); y += 8;
+            });
+            y += 12;
+
+            // Footer
+            doc.setFontSize(9);
+            doc.setTextColor(100, 100, 100);
+            doc.text("ORAN Infra Inc. · logan.he@oraninfra.com · www.oraninfra.com", 105, 285, { align: "center" });
+
+            doc.save("Oi_Telecom_Power_Report.pdf");
+        });
+
+        // --- Three.js 3D Implementation ---
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        // scene.background = new THREE.Color(0x1a1a2e); // Using CSS radial gradient on container instead for transparency
+
+        const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        renderer.shadowMap.enabled = true;
+        container.appendChild(renderer.domElement);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+
+        // Lighting
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+        dirLight.position.set(20, 50, 20);
+        dirLight.castShadow = true;
+        scene.add(dirLight);
+
+        // Ground
+        const groundGeo = new THREE.PlaneGeometry(100, 100);
+        const groundMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.8 });
+        const ground = new THREE.Mesh(groundGeo, groundMat);
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        // Grid helper
+        const grid = new THREE.GridHelper(100, 100, 0x333333, 0x222222);
+        scene.add(grid);
+
+        // Groups
+        const towerGroup = new THREE.Group();
+        scene.add(towerGroup);
+        const shelterGroup = new THREE.Group();
+        scene.add(shelterGroup);
+
+        // Shelter material (A3)
+        const shelterMat = new THREE.MeshStandardMaterial({ color: 0x555566, transparent: true, opacity: 0.5 });
+        let shelter = null; // We create this dynamically in update3DScene
+
+        // Materials for dynamically created items
+        const poleMat = new THREE.MeshStandardMaterial({ color: 0xcccccc, metalness: 0.8, roughness: 0.2 });
+        const cabMat = new THREE.MeshStandardMaterial({ color: 0x222222 });
+        const rectMat = new THREE.MeshStandardMaterial({ color: 0xdddddd });
+        const srvMat = new THREE.MeshStandardMaterial({ color: 0x111111 });
+        const batMat = new THREE.MeshStandardMaterial({ color: 0x00e5ff });
+        const redLineMat = new THREE.LineBasicMaterial({ color: 0xff3333, linewidth: 2 }); // A3 Cables
+
+        // References for dynamic update
+        let ruMeshes = [];
+        let rucableLines = [];
+
+        function update3DScene() {
+            // Unload old
+            towerGroup.traverse(child => { if (child.isMesh || child.isLine) child.geometry.dispose(); });
+            towerGroup.clear();
+            shelterGroup.traverse(child => { if (child !== shelter && child.isMesh) child.geometry.dispose(); });
+            // clear all children in shelterGroup
+            while (shelterGroup.children.length > 0) {
+                shelterGroup.remove(shelterGroup.children[0]);
+            }
+            ruMeshes = [];
+            rucableLines = [];
+
+
+            // Build shelter enclosure
+            let cabCount = state.cabinets.length;
+            let shelterW = Math.max(4, cabCount * 1.5); // enough width to cover cabs
+            const shelterGeo = new THREE.BoxGeometry(shelterW, 3, 3);
+            shelter = new THREE.Mesh(shelterGeo, shelterMat);
+            shelter.position.set(-4.5 + (shelterW / 2) - 1, 1.5, 0);
+            shelter.castShadow = true;
+            shelterGroup.add(shelter);
+            // 1. TOWER
+            // Pole
+            const h = state.towerH * 0.2; // visual scale
+            const poleGeo = new THREE.CylinderGeometry(0.2, 0.4, h, 16);
+            const pole = new THREE.Mesh(poleGeo, poleMat);
+            pole.position.y = h / 2;
+            pole.castShadow = true;
+            towerGroup.add(pole);
+
+            // RUs
+            const ruGeo = new THREE.BoxGeometry(0.4, 0.8, 0.2);
+            const ruMat = new THREE.MeshStandardMaterial({ color: state.ruColor, metalness: 0.5, roughness: 0.3 });
+
+            // We'll iterate all RUs and place them
+            for (let i = 0; i < state.ruQty; i++) {
+                const angle = (i / state.ruQty) * Math.PI * 2;
+                const ru = new THREE.Mesh(ruGeo, ruMat);
+                ru.position.set(Math.cos(angle) * 0.5, h, Math.sin(angle) * 0.5);
+                ru.rotation.y = -angle; // face outward
+                towerGroup.add(ru);
+                ruMeshes.push(ru);
+
+                // Cables (A3)
+                const path = [];
+                // from shelter/rack to pole base
+                path.push(new THREE.Vector3(-4, 0.1, 0));
+                path.push(new THREE.Vector3(0, 0.1, 0));
+                // up the pole
+                path.push(new THREE.Vector3(Math.cos(angle) * 0.25, 0.1, Math.sin(angle) * 0.25));
+                path.push(new THREE.Vector3(Math.cos(angle) * 0.25, h, Math.sin(angle) * 0.25));
+                // to RU
+                path.push(ru.position.clone());
+
+                const lgeo = new THREE.BufferGeometry().setFromPoints(path);
+                const line = new THREE.Line(lgeo, redLineMat);
+                towerGroup.add(line);
+            }
+
+            // 2. Dynamic Cabinets inside Shelter
+            const rackScale = 0.05; // U height
+            let startX = -4.5;
+
+            // Split assets into slices of 45U based on the state.cabinets logic
+            // To do this simply, we will track the remaining items to place
+            let batsRemaining = state.batQty;
+            let rectRURemaining = state.rectRackRU;
+
+            let pduRemaining = state.pduQty;
+            let srvFlattened = [];
+            state.servers.forEach(s => {
+                const qty = Math.max(0, parseInt(s.qty) || 0);
+                for (let i = 0; i < qty; i++) {
+                    srvFlattened.push(s.u);
+                }
+            });
+
+            state.cabinets.forEach((cab, idx) => {
+                let currentY = 0.1;
+                let cabX = startX + (idx * 1.0); // space them out
+
+                if (cab.type === 'power') {
+                    // Using pre-allocated rects and bats so power plant does not split
+
+                    // Place batteries (cab.bats holds total RU of batteries in this cabinet)
+                    let batsInCab = cab.bats / 3;
+                    if (batsInCab > 0) {
+                        const bBatH = cab.bats * rackScale;
+                        const bBat = new THREE.Mesh(new THREE.BoxGeometry(0.6, bBatH, 0.6), batMat);
+                        bBat.position.set(cabX, currentY + bBatH / 2, 0);
+                        shelterGroup.add(bBat);
+                        currentY += bBatH + 0.02;
+                    }
+
+                    // Place power plant (cab.rects)
+                    if (cab.rects > 0) {
+                        const rH = cab.rects * rackScale;
+                        const rct = new THREE.Mesh(new THREE.BoxGeometry(0.6, rH, 0.6), rectMat);
+                        rct.position.set(cabX, currentY + rH / 2, 0);
+                        shelterGroup.add(rct);
+                        currentY += rH + 0.02;
+                    }
+                } else {
+                    // Place Server IT
+                    let rUsAvailable = cab.u;
+                    while (srvFlattened.length > 0 && rUsAvailable >= srvFlattened[0]) {
+                        let sU = srvFlattened.shift();
+                        rUsAvailable -= sU;
+                        const sH = sU * rackScale;
+                        const srv = new THREE.Mesh(new THREE.BoxGeometry(0.6, sH, 0.6), srvMat);
+                        srv.position.set(cabX, currentY + sH / 2, 0);
+                        shelterGroup.add(srv);
+                        currentY += sH + 0.02;
+                    }
+
+                    // Place PDUs
+                    while (pduRemaining > 0 && rUsAvailable >= 1) {
+                        pduRemaining--;
+                        rUsAvailable -= 1;
+                        const pH = 1 * rackScale;
+                        const pdu = new THREE.Mesh(new THREE.BoxGeometry(0.6, pH, 0.6), new THREE.MeshStandardMaterial({ color: 0xffaa00 }));
+                        pdu.position.set(cabX, currentY + pH / 2, 0);
+                        shelterGroup.add(pdu);
+                        currentY += pH + 0.02;
+                    }
+                }
+
+                // Draw Outline
+                if (currentY > 0.1) {
+                    const cabBox = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(0.7, currentY, 0.7)), new THREE.LineBasicMaterial({ color: 0x555555 }));
+                    cabBox.position.set(cabX, currentY / 2, 0);
+                    shelterGroup.add(cabBox);
+                }
+            });
+        }
+
+        // Window resize
+        window.addEventListener('resize', () => {
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        });
+
+        // Camera Presets
+        window.setCamera = function (pos) {
+            const h = state.towerH * 0.2;
+            switch (pos) {
+                case 'default': camera.position.set(10, Math.max(10, h / 2), 15); break;
+                case 'front': camera.position.set(0, h / 2, 20); break;
+                case 'top': camera.position.set(0, h + 10, 0); break;
+                case 'side': camera.position.set(-15, h / 2, 0); break;
+            }
+            controls.target.set(0, h / 3, 0);
+        };
+
+        // Floating Text Logic
+        const towerTopLabel = document.getElementById('tower-height-label');
+
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+
+            // Update Label Position
+            const h = state.towerH * 0.2;
+            const topPos = new THREE.Vector3(0, h + 0.5, 0);
+            topPos.project(camera);
+
+            // Check if behind camera
+            if (topPos.z > 1) {
+                towerTopLabel.style.opacity = 0;
+                return;
+            }
+
+            // Convert to screen coordinates
+            const x = (topPos.x * .5 + .5) * container.clientWidth;
+            const y = (topPos.y * -.5 + .5) * container.clientHeight;
+
+            towerTopLabel.style.left = `${x}px`;
+            towerTopLabel.style.top = `${y}px`;
+            towerTopLabel.innerText = `${state.towerH}m`;
+            towerTopLabel.style.opacity = 1;
+        }
+
+        // Init
+        updateUIBindings();
+        setCamera('default');
+        animate();
+
+    </script>
+</body>
+
+</html>
