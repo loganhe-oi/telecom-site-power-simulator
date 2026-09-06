@@ -13,40 +13,19 @@
     <!-- Load jsPDF from CDN -->
     <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
 
-    <!-- PWA Setup via Blob URI to keep it self-contained -->
+    <!-- PWA: static manifest + service worker (relative URLs so it works under a GitHub Pages sub-path) -->
+    <link rel="manifest" href="manifest.json">
     <script>
-        const manifestData = {
-            "name": "Oi Power Simulator",
-            "short_name": "Oi Power",
-            "start_url": ".",
-            "display": "standalone",
-            "background_color": "#0a0a0f",
-            "theme_color": "#0a0a0f",
-            "icons": [{ "src": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' fill='%232255ff'/><text x='50' y='65' font-size='40' font-family='Courier New' font-weight='bold' fill='white' text-anchor='middle'>Oi</text></svg>", "sizes": "512x512", "type": "image/svg+xml" }]
-        };
-        const manifestBlob = new Blob([JSON.stringify(manifestData)], { type: 'application/json' });
-        const manifestURL = URL.createObjectURL(manifestBlob);
-        const link = document.createElement('link');
-        link.rel = 'manifest';
-        link.href = manifestURL;
-        document.head.appendChild(link);
-
-        const swContent = `
-            self.addEventListener('install', (e) => e.waitUntil(self.skipWaiting()));
-            self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
-            self.addEventListener('fetch', (e) => {
-                e.respondWith(caches.match(e.request).then(response => response || fetch(e.request)));
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./sw.js').catch(err => console.warn('Service worker registration failed:', err));
             });
-        `;
-        const swBlob = new Blob([swContent], { type: 'application/javascript' });
-        const swURL = URL.createObjectURL(swBlob);
-        if ('serviceWorker' in navigator) navigator.serviceWorker.register(swURL);
+        }
     </script>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-    <meta name="theme-color" content="#00d4ff">
     <style>
         /* Theme tokens mirror index.css on oraninfra.com */
         :root {
